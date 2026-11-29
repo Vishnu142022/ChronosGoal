@@ -3,6 +3,7 @@ package com.disciplineos.servlet;
 import com.disciplineos.dao.UserDAO;
 import com.disciplineos.dao.UserDAO.UserData;
 import com.disciplineos.dao.UsageDAO;
+import com.disciplineos.security.SessionCsrfToken;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.mindrot.jbcrypt.BCrypt;
 
@@ -159,6 +160,7 @@ public class AdminLoginServlet extends ApiServlet {
         // Rotate the session id after authentication to prevent session fixation.
         HttpSession session = request.getSession(true);
         request.changeSessionId();
+        String csrfToken = SessionCsrfToken.rotate(session);
         session.setAttribute("userId", user.getId());
         session.setAttribute("userName", user.getName());
         session.setAttribute("userEmail", user.getEmail());
@@ -177,6 +179,7 @@ public class AdminLoginServlet extends ApiServlet {
         result.put("message", "Admin authentication successful");
         result.put("redirectTo", "/admin/dashboard");
         result.put("user", userResponse);
+        result.put("csrfToken", csrfToken);
         sendJson(response, HttpServletResponse.SC_OK, result);
     }
 

@@ -68,6 +68,19 @@ class RegisterServletTest {
     }
 
     @Test
+    void returnsConflictWhenEmailIsClaimedDuringRegistration() throws Exception {
+        body(validBody());
+        when(users.userExists("person@example.com")).thenReturn(false);
+        when(users.createUser(anyString(), eq("Person"), eq("person@example.com"), anyString()))
+                .thenReturn(false);
+
+        servlet.doPost(request, response);
+
+        verify(response).setStatus(HttpServletResponse.SC_CONFLICT);
+        assertTrue(responseBody.toString().contains("Email already registered"));
+    }
+
+    @Test
     void returnsCreatedAndEstablishesSessionOnSuccessfulRegistration() throws Exception {
         HttpSession session = mock(HttpSession.class);
         body(validBody());

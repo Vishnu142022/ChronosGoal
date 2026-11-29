@@ -31,6 +31,7 @@ import { timeTrackingService } from '../../services/timeTrackingService';
 import { goalsService } from '../../services/goalsService';
 import { habitsService } from '../../services/habitsService';
 import { tasksService } from '../../services/tasksService';
+import { localTimerRange } from '../../services/timeUtils';
 
 import { HabitsMatrixView } from './HabitsMatrixView';
 import { TasksPlannerView } from './TasksPlannerView';
@@ -57,14 +58,15 @@ const saveFocusSession = async (
   }
 
   const now = new Date();
-  const durationMinutes = Math.max(1, Math.round(durationSeconds / 60));
+  const timerRange = localTimerRange(now, durationSeconds);
+  const durationMinutes = Math.max(1, Math.round(timerRange.durationSeconds / 60));
   await timeTrackingService.logSession({
     userId: currentUser.id,
     userName: currentUser.name,
     goalId,
     goalName: goal.name,
-    startTime: new Date(now.getTime() - durationSeconds * 1000).toISOString(),
-    endTime: now.toISOString(),
+    startTime: timerRange.startTime,
+    endTime: timerRange.endTime,
     durationMinutes,
     notes,
     productivityRating: 5

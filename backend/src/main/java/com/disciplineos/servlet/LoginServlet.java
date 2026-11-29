@@ -3,6 +3,7 @@ package com.disciplineos.servlet;
 import com.disciplineos.dao.UsageDAO;
 import com.disciplineos.dao.UserDAO;
 import com.disciplineos.dao.UserDAO.UserData;
+import com.disciplineos.security.SessionCsrfToken;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -99,6 +100,7 @@ public class LoginServlet extends ApiServlet {
         // Rotate the session id after authentication to prevent session fixation.
         HttpSession session = request.getSession(true);
         request.changeSessionId();
+        String csrfToken = SessionCsrfToken.rotate(session);
         session.setAttribute("userId", user.getId());
         session.setAttribute("userName", user.getName());
         session.setAttribute("userEmail", user.getEmail());
@@ -116,6 +118,7 @@ public class LoginServlet extends ApiServlet {
         result.put("success", true);
         result.put("message", "Login successful");
         result.put("user", userResponse);
+        result.put("csrfToken", csrfToken);
         sendJson(response, HttpServletResponse.SC_OK, result);
     }
 }

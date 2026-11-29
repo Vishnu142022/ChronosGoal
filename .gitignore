@@ -4,9 +4,12 @@ dist/
 coverage/
 target/
 **/target/
+test-results/
+playwright-report/
 .DS_Store
 *.log
 .env
 .env.*
 !.env.example
 *.bak
+start-backend.ps1

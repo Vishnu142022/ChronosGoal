@@ -5,6 +5,8 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.SessionCookieConfig;
+import jakarta.servlet.http.Cookie;
 
 import java.io.IOException;
 import java.util.Map;
@@ -38,6 +40,17 @@ public class LogoutServlet extends ApiServlet {
         if (session != null) {
             session.invalidate();
         }
+        Cookie expiredSessionCookie = new Cookie("JSESSIONID", "");
+        SessionCookieConfig cookieConfig =
+                request.getServletContext().getSessionCookieConfig();
+        String cookiePath = cookieConfig.getPath();
+        expiredSessionCookie.setPath(cookiePath == null || cookiePath.isBlank()
+                ? request.getContextPath()
+                : cookiePath);
+        expiredSessionCookie.setMaxAge(0);
+        expiredSessionCookie.setHttpOnly(true);
+        expiredSessionCookie.setSecure(cookieConfig.isSecure());
+        response.addCookie(expiredSessionCookie);
 
         sendJson(response, HttpServletResponse.SC_OK,
                 Map.of("success", true, "message", "Logout successful"));

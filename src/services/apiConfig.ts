@@ -68,6 +68,8 @@ export const API_ENDPOINTS = {
   }
 } as const;
 
+let csrfToken: string | undefined;
+
 /**
  * Standard HTTP Request Helper
  */
@@ -76,20 +78,29 @@ export async function apiRequest<T>(
   options: RequestInit = {}
 ): Promise<{ data?: T; error?: string; status?: number }> {
   try {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      ...(options.headers as Record<string, string> | undefined)
+    };
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
+
     const res = await fetch(url, {
       ...options,
-
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        ...(options.headers || {})
-      },
-
+      method,
+      headers,
       // Required for session-cookie authentication
       credentials: 'include'
     });
 
     const body = await res.json().catch(() => null);
+
+    if (res.ok && typeof body?.csrfToken === 'string') {
+      csrfToken = body.csrfToken;
+    }
 
     if (!res.ok) {
       return {

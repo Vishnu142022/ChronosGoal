@@ -90,12 +90,20 @@ class TimeLogDAOTest {
     @Test
     void updatesTimeLogWithoutJoiningGoalsInTriggerStatement() throws Exception {
         Connection connection = mock(Connection.class);
-        PreparedStatement ownership = mock(PreparedStatement.class);
+        PreparedStatement logLock = mock(PreparedStatement.class);
+        PreparedStatement originalGoalLock = mock(PreparedStatement.class);
+        PreparedStatement targetGoalLock = mock(PreparedStatement.class);
         PreparedStatement update = mock(PreparedStatement.class);
+        ResultSet ownedLog = mock(ResultSet.class);
         ResultSet ownedGoal = mock(ResultSet.class);
-        when(connection.prepareStatement(anyString())).thenReturn(ownership, update);
-        when(ownership.executeQuery()).thenReturn(ownedGoal);
-        when(ownedGoal.next()).thenReturn(true);
+        when(connection.prepareStatement(anyString()))
+                .thenReturn(logLock, originalGoalLock, targetGoalLock, update);
+        when(logLock.executeQuery()).thenReturn(ownedLog);
+        when(ownedLog.next()).thenReturn(true);
+        when(ownedLog.getString("goal_id")).thenReturn("goal-1");
+        when(originalGoalLock.executeQuery()).thenReturn(ownedGoal);
+        when(targetGoalLock.executeQuery()).thenReturn(ownedGoal);
+        when(ownedGoal.next()).thenReturn(true, true);
         when(update.executeUpdate()).thenReturn(1);
 
         try (MockedStatic<DBConnection> db = mockStatic(DBConnection.class)) {
@@ -106,10 +114,44 @@ class TimeLogDAOTest {
                     "09:00:00", "10:00:00", 60, "focus", 4));
 
             ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-            verify(connection, times(2)).prepareStatement(sql.capture());
+            verify(connection, times(4)).prepareStatement(sql.capture());
+            assertTrue(sql.getAllValues().get(0).startsWith("SELECT goal_id FROM time_logs"));
             assertTrue(sql.getAllValues().get(0).contains("FOR UPDATE"));
-            assertTrue(sql.getAllValues().get(1).startsWith("UPDATE time_logs"));
-            assertFalse(sql.getAllValues().get(1).contains("JOIN goals"));
+            assertTrue(sql.getAllValues().get(1).contains("FOR UPDATE"));
+            assertTrue(sql.getAllValues().get(2).contains("FOR UPDATE"));
+            assertTrue(sql.getAllValues().get(3).startsWith("UPDATE time_logs"));
+            assertFalse(sql.getAllValues().get(3).contains("JOIN goals"));
+            verify(connection).commit();
+            verify(connection, never()).rollback();
+        }
+    }
+
+    @Test
+    void deletesTimeLogAfterLockingOwnedLogAndGoal() throws Exception {
+        Connection connection = mock(Connection.class);
+        PreparedStatement logLock = mock(PreparedStatement.class);
+        PreparedStatement goalLock = mock(PreparedStatement.class);
+        PreparedStatement delete = mock(PreparedStatement.class);
+        ResultSet ownedLog = mock(ResultSet.class);
+        ResultSet ownedGoal = mock(ResultSet.class);
+        when(connection.prepareStatement(anyString())).thenReturn(logLock, goalLock, delete);
+        when(logLock.executeQuery()).thenReturn(ownedLog);
+        when(ownedLog.next()).thenReturn(true);
+        when(ownedLog.getString("goal_id")).thenReturn("goal-1");
+        when(goalLock.executeQuery()).thenReturn(ownedGoal);
+        when(ownedGoal.next()).thenReturn(true);
+        when(delete.executeUpdate()).thenReturn(1);
+
+        try (MockedStatic<DBConnection> db = mockStatic(DBConnection.class)) {
+            db.when(DBConnection::getConnection).thenReturn(connection);
+
+            assertTrue(new TimeLogDAO().deleteTimeLog("log-1", "user-1"));
+
+            ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+            verify(connection, times(3)).prepareStatement(sql.capture());
+            assertTrue(sql.getAllValues().get(0).contains("FOR UPDATE"));
+            assertTrue(sql.getAllValues().get(1).contains("FOR UPDATE"));
+            assertTrue(sql.getAllValues().get(2).startsWith("DELETE FROM time_logs"));
             verify(connection).commit();
             verify(connection, never()).rollback();
         }

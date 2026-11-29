@@ -165,6 +165,9 @@ public class UserDAO {
             return statement.executeUpdate() > 0;
 
         } catch (SQLException e) {
+            if (e.getErrorCode() == 1062) {
+                return false;
+            }
             throw new DataAccessException("Unable to create user account", e);
         }
     }

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -30,7 +31,13 @@ public class AdminDashboardReportService implements AutoCloseable {
                     TimeUnit.MILLISECONDS,
                     new ArrayBlockingQueue<>(25),
                     reportThreadFactory(),
-                    new ThreadPoolExecutor.CallerRunsPolicy()
+                    (task, executor) -> {
+                        if (executor.isShutdown()) {
+                            throw new RejectedExecutionException(
+                                    "Dashboard report service is shut down");
+                        }
+                        task.run();
+                    }
             );
 
     /**

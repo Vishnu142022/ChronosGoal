@@ -1,0 +1,14 @@
+
+> chronosgoal@0.0.0 test:e2e
+> playwright test
+
+Γùç injected env (8) from .env // tip: Γîÿ multiple files { path: ['.env.local', '.env'] }
+
+Running 2 tests using 2 workers
+
+Γùç injected env (8) from .env // tip: Γîÿ custom filepath { path: '/custom/path/.env' }
+Γùç injected env (8) from .env // tip: Γîÿ suppress logs { quiet: true }
+  Γ£ô  2 e2e\evidence.spec.ts:48:1 ΓÇ║ captures real workflow evidence from the Compose application (20.3s)
+  Γ£ô  1 e2e\chronosgoal.spec.ts:35:1 ΓÇ║ completes the authenticated user and administrator workflows (29.8s)
+
+  2 passed (31.5s)

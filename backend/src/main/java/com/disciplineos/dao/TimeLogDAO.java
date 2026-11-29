@@ -14,6 +14,8 @@ import java.util.UUID;
  */
 public class TimeLogDAO {
 
+    private static final int MAX_DEADLOCK_ATTEMPTS = 3;
+
     /** Creates a time-log data-access object. */
     public TimeLogDAO() { }
 
@@ -258,6 +260,22 @@ public class TimeLogDAO {
             String notes,
             Integer productivityRating) {
 
+        return retryDeadlocks("update", () -> updateTimeLogOnce(
+                logId, userId, goalId, logDate, startTime, endTime,
+                durationMinutes, notes, productivityRating));
+    }
+
+    private boolean updateTimeLogOnce(
+            String logId,
+            String userId,
+            String goalId,
+            Date logDate,
+            String startTime,
+            String endTime,
+            int durationMinutes,
+            String notes,
+            Integer productivityRating) throws SQLException {
+        String logSql = "SELECT goal_id FROM time_logs WHERE id = ? AND user_id = ? FOR UPDATE";
         String goalSql = "SELECT id FROM goals WHERE id = ? AND user_id = ? FOR UPDATE";
         String sql = """
                 UPDATE time_logs
@@ -274,7 +292,20 @@ public class TimeLogDAO {
         try (Connection connection = DBConnection.getConnection()) {
             connection.setAutoCommit(false);
             try {
-                if (!goalBelongsToUser(connection, goalSql, goalId, userId)) {
+                String originalGoalId;
+                try (PreparedStatement statement = connection.prepareStatement(logSql)) {
+                    statement.setString(1, logId);
+                    statement.setString(2, userId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            connection.rollback();
+                            return false;
+                        }
+                        originalGoalId = result.getString("goal_id");
+                    }
+                }
+                if (!goalBelongsToUser(connection, goalSql, originalGoalId, userId)
+                        || !goalBelongsToUser(connection, goalSql, goalId, userId)) {
                     connection.rollback();
                     return false;
                 }
@@ -306,8 +337,6 @@ public class TimeLogDAO {
                 rollback(connection, exception);
                 throw exception;
             }
-        } catch (SQLException e) {
-            throw new DataAccessException("Unable to update time log", e);
         }
     }
 
@@ -323,23 +352,88 @@ public class TimeLogDAO {
             String logId,
             String userId) {
 
+        return retryDeadlocks("delete", () -> deleteTimeLogOnce(logId, userId));
+    }
+
+    private boolean deleteTimeLogOnce(String logId, String userId) throws SQLException {
+        String selectSql = "SELECT goal_id FROM time_logs WHERE id = ? AND user_id = ? FOR UPDATE";
+        String goalSql = "SELECT id FROM goals WHERE id = ? AND user_id = ? FOR UPDATE";
         String sql = """
                 DELETE FROM time_logs
                 WHERE id = ? AND user_id = ?
                 """;
 
-        try (Connection connection = DBConnection.getConnection();
-             PreparedStatement statement =
-                     connection.prepareStatement(sql)) {
+        try (Connection connection = DBConnection.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                String goalId;
+                try (PreparedStatement statement = connection.prepareStatement(selectSql)) {
+                    statement.setString(1, logId);
+                    statement.setString(2, userId);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            connection.rollback();
+                            return false;
+                        }
+                        goalId = result.getString("goal_id");
+                    }
+                }
+                if (!goalBelongsToUser(connection, goalSql, goalId, userId)) {
+                    connection.rollback();
+                    return false;
+                }
 
-            statement.setString(1, logId);
-            statement.setString(2, userId);
-
-            return statement.executeUpdate() > 0;
-
-        } catch (SQLException e) {
-            throw new DataAccessException("Unable to delete time log", e);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setString(1, logId);
+                    statement.setString(2, userId);
+                    if (statement.executeUpdate() == 0) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
+                connection.commit();
+                return true;
+            } catch (SQLException | RuntimeException exception) {
+                rollback(connection, exception);
+                throw exception;
+            }
         }
+    }
+
+    private boolean retryDeadlocks(String operation, SqlBooleanOperation action) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return action.execute();
+            } catch (SQLException exception) {
+                if (!isDeadlock(exception) || attempt >= MAX_DEADLOCK_ATTEMPTS) {
+                    throw new DataAccessException(
+                            "Unable to " + operation + " time log", exception);
+                }
+                try {
+                    Thread.sleep(25L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    interrupted.addSuppressed(exception);
+                    throw new DataAccessException(
+                            "Interrupted while retrying time-log " + operation, interrupted);
+                }
+            }
+        }
+    }
+
+    private boolean isDeadlock(SQLException exception) {
+        for (SQLException current = exception; current != null;
+                current = current.getNextException()) {
+            if (current.getErrorCode() == 1213 || "40001".equals(current.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @FunctionalInterface
+    private interface SqlBooleanOperation {
+        boolean execute() throws SQLException;
     }
 
 

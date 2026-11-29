@@ -3,6 +3,7 @@ package com.disciplineos.servlet;
 import com.disciplineos.dao.UsageDAO;
 import com.disciplineos.dao.UserDAO;
 import com.disciplineos.service.RequestValidation;
+import com.disciplineos.security.SessionCsrfToken;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -90,14 +91,15 @@ public class RegisterServlet extends ApiServlet {
                 BCrypt.hashpw(password, BCrypt.gensalt(10))
         );
         if (!created) {
-            sendError(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                    "Unable to create account");
+            sendError(response, HttpServletResponse.SC_CONFLICT,
+                    "Email already registered");
             return;
         }
 
         // Rotate the newly-created session id so registration cannot inherit a fixed id.
         HttpSession session = request.getSession(true);
         request.changeSessionId();
+        String csrfToken = SessionCsrfToken.rotate(session);
         session.setAttribute("userId", userId);
         session.setAttribute("userName", name);
         session.setAttribute("userEmail", email);
@@ -116,6 +118,7 @@ public class RegisterServlet extends ApiServlet {
         result.put("success", true);
         result.put("message", "Registration successful");
         result.put("user", userResponse);
+        result.put("csrfToken", csrfToken);
         sendJson(response, HttpServletResponse.SC_CREATED, result);
     }
 

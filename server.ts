@@ -4,7 +4,7 @@ import { createProxyMiddleware } from 'http-proxy-middleware';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const BACKEND_ORIGIN = 'http://127.0.0.1:8080';
+const BACKEND_ORIGIN = process.env.BACKEND_ORIGIN || 'http://127.0.0.1:8080';
 const BACKEND_CONTEXT_PATH = '/discipline-os-backend';
 
 app.use(
@@ -20,7 +20,15 @@ app.use(
       ),
     cookiePathRewrite: '/',
     on: {
-      proxyReq: (_proxyReq, req) => {
+      proxyReq: (proxyReq, req) => {
+        const csrfToken = req.headers['x-csrf-token'];
+        const origin = req.headers.origin;
+        if (csrfToken) {
+          proxyReq.setHeader('X-CSRF-Token', csrfToken);
+        }
+        if (origin) {
+          proxyReq.setHeader('Origin', origin);
+        }
         console.log(`[PROXY] ${req.method} ${req.url}`);
       },
       proxyRes: (proxyRes, req) => {

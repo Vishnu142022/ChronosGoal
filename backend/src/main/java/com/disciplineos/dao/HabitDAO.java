@@ -143,6 +143,7 @@ public class HabitDAO {
      */
     public HabitData toggle(String userId, String id, Date date) {
         String select = "SELECT status FROM habit_logs WHERE habit_id = ? AND user_id = ? AND log_date = ?";
+        String lockHabit = "SELECT id FROM habits WHERE id = ? AND user_id = ? FOR UPDATE";
         String delete = "DELETE FROM habit_logs WHERE habit_id = ? AND user_id = ? AND log_date = ?";
         String upsert = """
                 INSERT INTO habit_logs (habit_id, user_id, log_date, status) VALUES (?, ?, ?, 'COMPLETED')
@@ -152,7 +153,7 @@ public class HabitDAO {
             // Do not leave a date log partially toggled if the read/update sequence fails.
             connection.setAutoCommit(false);
             try {
-                if (!isOwned(connection, userId, id)) {
+                if (!isOwned(connection, lockHabit, userId, id)) {
                     connection.rollback();
                     return null;
                 }
@@ -199,7 +200,8 @@ public class HabitDAO {
                 ON DUPLICATE KEY UPDATE status = 'FROZEN'
                 """;
         try (Connection connection = DBConnection.getConnection()) {
-            if (!isOwned(connection, userId, id)) {
+            if (!isOwned(connection,
+                    "SELECT 1 FROM habits WHERE id = ? AND user_id = ?", userId, id)) {
                 return null;
             }
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -293,9 +295,9 @@ public class HabitDAO {
                 : "MISSED".equals(status) ? "MISSED" : "COMPLETED";
     }
 
-    private boolean isOwned(Connection connection, String userId, String id) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT 1 FROM habits WHERE id = ? AND user_id = ?")) {
+    private boolean isOwned(Connection connection, String sql, String userId, String id)
+            throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, id);
             statement.setString(2, userId);
             try (ResultSet result = statement.executeQuery()) {

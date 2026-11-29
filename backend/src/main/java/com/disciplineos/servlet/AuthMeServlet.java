@@ -2,6 +2,7 @@ package com.disciplineos.servlet;
 
 import com.disciplineos.dao.UserDAO;
 import com.disciplineos.dao.UserDAO.UserData;
+import com.disciplineos.security.SessionCsrfToken;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -79,6 +80,7 @@ public class AuthMeServlet extends ApiServlet {
         Map<String, Object> responseBody = new LinkedHashMap<>();
         responseBody.put("success", true);
         responseBody.put("user", userResponse);
+        responseBody.put("csrfToken", SessionCsrfToken.getOrCreate(session));
         sendJson(response, HttpServletResponse.SC_OK, responseBody);
     }
 }

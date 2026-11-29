@@ -16,6 +16,7 @@ import java.io.StringWriter;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Tests session enforcement and public authentication routes in the API filter. */
@@ -43,6 +44,7 @@ class AuthFilterTest {
         HttpSession session = mock(HttpSession.class);
         when(request.getSession(false)).thenReturn(session);
         when(session.getAttribute("userId")).thenReturn("user-1");
+        when(session.getCreationTime()).thenReturn(System.currentTimeMillis());
         when(userDAO.getUserById("user-1")).thenReturn(
                 new UserData("user-1", "Person", "p@example.com", "hash", "USER", "SUSPENDED"));
 
@@ -50,6 +52,25 @@ class AuthFilterTest {
 
         verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
         verify(session).invalidate();
+    }
+
+    @Test
+    void invalidatesSessionPastAbsoluteLifetime() throws Exception {
+        UserDAO userDAO = mock(UserDAO.class);
+        AuthFilter filter = new AuthFilter(userDAO);
+        HttpServletRequest request = request("/api/goals");
+        HttpServletResponse response = response();
+        HttpSession session = mock(HttpSession.class);
+        when(request.getSession(false)).thenReturn(session);
+        when(session.getAttribute("userId")).thenReturn("user-1");
+        when(session.getCreationTime()).thenReturn(
+                System.currentTimeMillis() - 8L * 60 * 60 * 1000 - 1);
+
+        filter.doFilter(request, response, mock(FilterChain.class));
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(session).invalidate();
+        verifyNoInteractions(userDAO);
     }
 
     @Test

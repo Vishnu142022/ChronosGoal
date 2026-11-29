@@ -24,15 +24,16 @@ People need a consistent way to turn personal objectives into measurable targets
 - **Persistence:** JDBC and MySQL 8
 - **Security and serialization:** BCrypt password hashing, server-side HTTP sessions, Jackson JSON handling
 - **Testing:** JUnit 5 and Mockito
+- **Integration testing:** Testcontainers MySQL 8, Maven Failsafe, Vitest, Testing Library, and Playwright
 
 ## Project structure
 
 ```text
 backend/
   src/main/java/com/disciplineos/
-    config/       JDBC connection configuration
+    config/       JDBC and session-cookie configuration
     dao/          Prepared-statement database access
-    filter/       Session and API error filters
+    filter/       CSRF, session, security-header, and API error filters
     service/      Validation, progress, insights, and concurrent admin reports
     servlet/      Authentication, goal, task, habit, time-log, insight, and admin endpoints
   src/main/resources/db/schema.sql
@@ -48,7 +49,7 @@ server.ts         Frontend development server and Java API proxy
 - Maven 3.9+
 - MySQL 8.0+
 - Apache Tomcat 10.1+ (Jakarta Servlet 6)
-- Node.js 20.19+ and npm
+- Node.js 22+ and npm
 
 ## Database setup
 
@@ -85,23 +86,44 @@ The `start-backend.ps1` launcher prompts for the required administrator and data
 
 ChronosGoal does not ship with a default administrator account or hard-coded login credentials. Configure `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the Tomcat process. The administrator account is bootstrapped on the first successful administrator sign-in using the configured credentials.
 
-Configure `DB_URL`, `DB_USER`, and `DB_PASSWORD` as described above. The `.env.example` file contains configuration names only; never commit real credentials or secret values.
+Configure `DB_URL`, `DB_USER`, and `DB_PASSWORD` as described above. `.env.example` contains safe placeholders; never commit `.env` or real credentials.
 
 ## Run the backend
 
-From the project root, run the project-local PowerShell launcher:
+From the project root, copy `start-backend.example.ps1` to the ignored local filename `start-backend.ps1`, set your local Java and Tomcat paths, then run:
 
 ```powershell
 .\start-backend.ps1
 ```
 
-The launcher prompts for the administrator email, MySQL database password, and administrator password. It runs the Maven test suite, builds the WAR file, deploys it to the configured Tomcat installation, and starts Tomcat in the foreground.
+The example launcher prompts for the MySQL and administrator passwords using secure prompts. It builds the WAR, deploys it to the configured Tomcat installation, and starts Tomcat in the foreground. The local launcher is ignored by Git.
 
 The launcher uses local JDK and Tomcat paths. Update its configuration if your installation differs. Keep the backend terminal running while testing the application.
 
 Successful startup confirms that the WAR has been deployed and Tomcat is listening. Verify the integration by logging in through the running application and checking that saved data loads correctly.
 
 Keep all credentials private and never commit them to source control.
+
+## Run with Docker Compose
+
+1. Run `.\configure-local-env.ps1` from PowerShell. It asks for database and administrator credentials locally; password input is masked and the values are written only to the Git-ignored `.env`. Passwords must be 16-128 letters, digits, dots, underscores or hyphens.
+2. Run the stack from the repository root:
+
+   ```powershell
+   docker compose up --build
+   ```
+
+3. Open `http://localhost:3000`. The frontend proxies API requests to the backend on port `8080`; MySQL is available on host port `3307` by default (container port `3306`). Override `MYSQL_HOST_PORT` if you have a free host port.
+4. Sign in through the administrator login using the configured `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The first successful sign-in bootstraps the administrator in the database.
+5. Stop the containers with `Ctrl+C`, or run `docker compose down`. To reset the database as well, run `docker compose down --volumes`; the next startup re-applies `schema.sql`.
+
+The Compose stack uses secure session cookies by default. Set `COOKIE_SECURE=false` only for local plain-HTTP development. Production deployments must use HTTPS and keep `COOKIE_SECURE=true`.
+
+### Troubleshooting
+
+- **Missing DB variables:** copy `.env.example` to `.env` and fill in `DB_USER`, `DB_PASSWORD`, and `MYSQL_ROOT_PASSWORD`. Compose stops with a clear error if required variables are absent.
+- **Stale WAR:** stop the stack and rebuild with `docker compose up --build`; if a prior container image is cached, run `docker compose build --no-cache backend` before bringing the stack up.
+- **Old schema:** initialization scripts run only when the MySQL data volume is empty. Back up any data you need, then use `docker compose down --volumes` and restart to apply the checked-in schema to a fresh database.
 
 ## Run the frontend
 
@@ -151,6 +173,10 @@ Protected endpoints use server-side HTTP sessions. User-specific goal and time-l
 
 Time-log update requests use JSON, which the backend servlet reads and validates. Goal-step creation uses form parameters as described above.
 
+Mutating API requests require a session-bound `X-CSRF-Token` and an allowed `Origin` (or `Referer`) from `ALLOWED_ORIGINS`; safe read methods do not require a CSRF token. Login, registration, and administrator login omit the token check because no authenticated session exists yet, but still enforce the origin allow-list. The frontend keeps the returned token in memory and sends it with mutations.
+
+Session cookies are `HttpOnly`, `SameSite=Lax`, path-scoped, and `Secure` by default. Local plain-HTTP development may explicitly set `COOKIE_SECURE=false`; production must use HTTPS. Sessions expire after 30 minutes idle and have an eight-hour absolute lifetime. API responses include `nosniff`, frame denial, same-origin referrer policy, and no-store cache headers.
+
 The endpoint patterns marked with `...` summarize route groups rather than specifying every individual route. Refer to the corresponding backend servlet implementations for exact paths, supported HTTP methods, request formats, and response structures.
 
 ## Design and rubric mapping
@@ -191,27 +217,31 @@ The following screenshots demonstrate ChronosGoal's user interface and core feat
 
 ## How to run the tests
 
-From the project root, run the backend unit tests (they do not require a live MySQL server):
+From the project root, run backend unit tests (no Docker or live MySQL is required):
 
 ```powershell
-mvn -f backend\pom.xml test
+mvn -f backend\pom.xml clean test
 ```
 
-The suite currently contains **100 JUnit 5 tests**. Additional checks are available with `npm run lint` and `npm run build`.
+The backend has **115 unit tests**. `mvn -f backend\pom.xml verify` additionally runs **7 MySQL workflow tests** and **5 concurrency tests** through Testcontainers. These tests fail visibly if Docker is unavailable instead of reporting success with skipped tests.
 
-## Validation commands
-
-Run from the project root:
+Frontend service and component tests use Vitest and Testing Library:
 
 ```powershell
-mvn -f backend\pom.xml test
-mvn -f backend\pom.xml clean package
-mvn -f backend\pom.xml javadoc:javadoc
+npm ci
+npm test
 npm run lint
 npm run build
 ```
 
-The unit tests run without MySQL. The Java endpoints require a running MySQL database with the supplied schema for end-to-end validation. Password recovery is visibly marked unavailable until an email delivery service is configured.
+The current frontend suite has **11 tests**. For the Playwright workflow, start the Compose stack and install the browser once if needed:
+
+```powershell
+npx playwright install chromium
+npm run test:e2e
+```
+
+The **1 Playwright end-to-end scenario** uses unique test accounts, exercises the live Compose stack, and removes its created user through the existing administrator API. Configure local administrator credentials in `.env` before running it. Run `mvn -f backend\pom.xml javadoc:javadoc` to generate the backend Javadoc.
 
 ## GitHub Submission
 
@@ -221,23 +251,23 @@ ChronosGoal source code is hosted on GitHub:
 
 The repository contains the application source code, Java backend, database schema, documentation, and application screenshots.
 
+## Team
+
+| Member | GitHub | Role | Contribution |
+|---|---|---|---|
+| Vishnu Jadaun | @Vishnu142022 | Project lead, backend and database | System design, Java backend (servlets, DAOs, JDBC, transactions), MySQL schema and triggers, React frontend, security (CSRF, session cookies), Docker deployment, testing and CI |
+| Satyam Mishra | @S633-rgb | Frontend review and UI | UI improvements (labels, validation messages, responsive fixes) (pending, no commits yet) |
+| Shivam Verma | @shivamverma28 | Documentation and deployment testing | User guide, Docker troubleshooting notes (pending, no commits yet) |
+| Vedika Pandey | @vedika17pandey-arch | Testing and QA | Manual test cases, frontend Vitest test (pending, no commits yet) |
+
+Tools and AI assistance: AI coding assistants (GitHub Copilot and Claude) were used during development for code generation, debugging, test writing and documentation. All code was run and verified against a real MySQL database (see docs/verification.md).
+
+## Verification
+
+See the [verification results](docs/verification.md).
 
 ## Reviewer Access and Account Setup
 
-### 1. Database Configuration
-- Start MySQL 8 and execute `backend/src/main/resources/db/schema.sql`.
-- Configure `
-  DB_URL=jdbc:mysql://localhost:3306/discipline_os_db
-  DB_USER=root
-  DB_PASSWORD=root
-- The database password is not stored in this README or committed to GitHub.
-
-### 2. Register as a User
-1. Start the Java backend using `.\start-backend.ps1`.
-2. Start the frontend using `npm run dev`.
-3. Open `http://localhost:3000`.
-4. Select **Create Account / Register** and register with your own email and password.
-5. Sign in and explore goals, tasks, habits, time tracking, and insights.
-
-### 3. Administrator Access
-Administrator credentials are configured locally using `vishnujadaun59@gmail.com` and `RieX@2026`.
+1. Start MySQL using the supplied schema or run the Docker Compose stack.
+2. Register a user account through the application with a locally chosen email and password.
+3. Configure administrator credentials only through local environment variables or the ignored `.env` file. No default administrator credentials are published.

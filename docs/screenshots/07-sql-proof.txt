@@ -1,0 +1,7 @@
+email	role	status
+e2e-f2ac99b3-3b67-4ecd-89ee-7b4e5f15c410@example.invalid	USER	ACTIVE
+evidence-7c388268-dfc7-4899-9c79-554fee550d52@example.invalid	USER	ACTIVE
+e2e-71390fb0-9254-4740-ae59-bf4356b14264@example.invalid	USER	ACTIVE
+evidence-8a10130c-8b22-465e-90a3-777ea6dfb127@example.invalid	USER	ACTIVE
+vishnujadaun59@gmail.com	ADMIN	ACTIVE
+testuser246@disciplineos.com	USER	ACTIVE

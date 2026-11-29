@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Play, Pause, RotateCcw, Check, X, Clock } from 'lucide-react';
 import { Goal, User } from '../../types';
 import { timeTrackingService } from '../../services/timeTrackingService';
+import { localTimerRange } from '../../services/timeUtils';
 
 interface LiveTimerModalProps {
   isOpen: boolean;
@@ -62,8 +63,8 @@ export const LiveTimerModal: React.FC<LiveTimerModalProps> = ({
       return;
     }
 
-    const durationMinutes = Math.max(1, Math.round(timerSeconds / 60));
-    const now = new Date();
+    const timerRange = localTimerRange(new Date(), timerSeconds);
+    const durationMinutes = Math.max(1, Math.round(timerRange.durationSeconds / 60));
     const goal = goals.find(g => g.id === selectedGoalId);
 
     try {
@@ -72,8 +73,8 @@ export const LiveTimerModal: React.FC<LiveTimerModalProps> = ({
         goalName: goal ? goal.name : 'Unknown Goal',
         userId: currentUser.id,
         userName: currentUser.name,
-        startTime: new Date(now.getTime() - timerSeconds * 1000).toISOString(),
-        endTime: now.toISOString(),
+        startTime: timerRange.startTime,
+        endTime: timerRange.endTime,
         durationMinutes,
         notes: notes.trim() || 'Recorded via Live Focus Stopwatch',
         productivityRating

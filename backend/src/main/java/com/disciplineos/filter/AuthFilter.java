@@ -19,6 +19,9 @@ import java.io.IOException;
  */
 public class AuthFilter implements Filter {
 
+    private static final long ABSOLUTE_SESSION_LIFETIME_MILLIS =
+            8L * 60 * 60 * 1000;
+
     private final UserDAO userDAO;
 
     /** Creates the production filter with its JDBC-backed user lookup. */
@@ -54,6 +57,12 @@ public class AuthFilter implements Filter {
 
         String path = httpRequest.getRequestURI()
                 .substring(httpRequest.getContextPath().length());
+        HttpSession session = httpRequest.getSession(false);
+        if (session != null && System.currentTimeMillis() - session.getCreationTime()
+                >= ABSOLUTE_SESSION_LIFETIME_MILLIS) {
+            session.invalidate();
+            session = null;
+        }
 
         /*
          * PUBLIC AUTHENTICATION ENDPOINTS
@@ -75,9 +84,6 @@ public class AuthFilter implements Filter {
          * All remaining /api/* endpoints require
          * an authenticated server-side session.
          */
-        HttpSession session =
-                httpRequest.getSession(false);
-
         if (session == null
                 || session.getAttribute("userId") == null) {
 
